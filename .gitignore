@@ -17,3 +17,5 @@ cashu_sigs.json
 .env.local
 __pycache__/
 2of2_recovery_*.json
+2of3_recovery_*.json
+*_recovery_*.json

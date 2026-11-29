@@ -35,10 +35,10 @@ footer{margin-top:3.5rem;padding-top:1.25rem;border-top:1px solid var(--rule);co
 <body>
 <main>
 <h1>Spending Cashu ecash with a hardware key: a lab experiment</h1>
-<p class="byline">By Codepocketdev, Nairobi. Published 22 November 2026, updated 25 November 2026. Tests run between 19 and 24 November 2026. <a href="index.html">Main write-up</a> &middot; <a href="https://github.com/Codepocketdev/hardware-one-lab">Source code on GitHub</a></p>
+<p class="byline">By Codepocketdev, Nairobi. Published 22 November 2026, updated 30 November 2026. Tests run between 19 and 27 November 2026. <a href="index.html">Main write-up</a> &middot; <a href="https://github.com/Codepocketdev/hardware-one-lab">Source code on GitHub</a></p>
 <p class="byline">Tested on a Trezor Model One. Independent research, not affiliated with SatoshiLabs or Trezor.</p>
 
-<p class="lede">I added a third mode to my patched Trezor Model One. It signs the spend of Cashu ecash that is locked to its key: the device checks the lock, shows the raw secret page by page, and signs only after a button press. Mints accepted the signature: a local test mint, and once a real mint, where an 8 sat token created in Minibits was spent on mint.minibits.cash. On 24 November, on a local test mint, it also took part in a 2-of-2 lock: neither the device key nor a second key could spend the token alone, and together they could, with cashu.me as the second key and a small bridge asking the device.</p>
+<p class="lede">I added a third mode to my patched Trezor Model One. It signs the spend of Cashu ecash that is locked to its key: the device checks the lock, shows the raw secret page by page, and signs only after a button press. Mints accepted the signature: a local test mint, and once a real mint, where an 8 sat token created in Minibits was spent on mint.minibits.cash. On 24 November, on a local test mint, it also took part in a 2-of-2 lock: neither the device key nor a second key could spend the token alone, and together they could, with cashu.me as the second key and a small bridge asking the device. Later the firmware learned to read the lock&rsquo;s tags itself, and a fork of cashu.me gained an opt-in hook that asks the device to sign when receiving.</p>
 
 <div class="warn">
 <p>This is a lab experiment. Do not use it with real funds.</p>
@@ -56,7 +56,7 @@ footer{margin-top:3.5rem;padding-top:1.25rem;border-top:1px solid var(--rule);co
 <ul>
 <li>Key: <code>m/44'/1237'/2'/0/0</code>, a separate path from the Nostr key, so ecash and a Nostr identity are not linked.</li>
 <li>Commands travel inside the normal Ping message: <code>CASHUPUB</code> returns the x-only key, and <code>CASHUSIG BEGIN</code>, <code>ADD</code> and <code>SIGN</code> transfer a secret and return the signature after approval.</li>
-<li>It signs only a P2PK secret with exactly one data field whose lock key is its own, written as <code>02</code> or <code>03</code> plus its x-only key. The secret must be printable ASCII, at most 600 bytes, with no backslashes. Anything else is refused and nothing is signed.</li>
+<li>It signs only a P2PK secret with one data field and its own key as the data key or in the pubkeys tag, written as <code>02</code> or <code>03</code> plus its x-only key. The secret must be printable ASCII, at most 600 bytes, with no backslashes. Anything else is refused and nothing is signed.</li>
 <li>Review: a summary page (&ldquo;Cashu P2PK lock&rdquo;, &ldquo;Lock key is ours&rdquo;, the length), then the raw secret at 80 characters per page, ending with a Sign button. The left button cancels at any point.</li>
 <li>Home screen: the right button now cycles the clock, the Nostr signer panel and the Cashu signer panel, which reads &ldquo;Ready&rdquo;.</li>
 </ul>
@@ -104,14 +104,37 @@ footer{margin-top:3.5rem;padding-top:1.25rem;border-top:1px solid var(--rule);co
 <figure style="margin:1.2em 0"><img src="images/cashu-bridge-04-secret-3of4.jpg" alt="Device page 3 of 4 for the cashu.me token" loading="lazy" style="max-width:100%;height:auto;border-radius:6px"><figcaption>Device, page 3 of 4 for this token: the pubkeys tag holds cashu.me’s public key.</figcaption></figure>
 <figure style="margin:1.2em 0"><img src="images/cashu-bridge-05-mints.jpg" alt="cashu.me mints and received notice" loading="lazy" style="max-width:100%;height:auto;border-radius:6px"><figcaption>After the device button press, cashu.me shows “Received 7 (fee: 1)”. The Mints tab lists the 7 sat on the local test mint, which are fake funds, next to a balance on Minibits.</figcaption></figure>
 <figure style="margin:1.2em 0"><img src="images/cashu-bridge-06-balance.jpg" alt="cashu.me total balance" loading="lazy" style="max-width:100%;height:auto;border-radius:6px"><figcaption>The wallet’s total after the spend: 15 sat, which is 8 sat on Minibits plus the 7 sat received on the local test mint. The 7 sat are fake funds, so the real balance did not change.</figcaption></figure>
+<h2>Tags on the device</h2>
+<p>Patch 04 was rebuilt so the device reads the lock&rsquo;s tags instead of looking only for the data key. Everything below ran on a local test mint with fake funds.</p>
+<ul>
+<li>It reads the pubkeys, n_sigs, n_sigs_refund and sigflag tags. Its key may be the data key or in the pubkeys tag.</li>
+<li>The summary page has a new line, &ldquo;Needs N of M keys&rdquo;, so the screen now shows how many signatures the lock requires.</li>
+<li>It refuses a repeated tag, a bad or too-high n_sigs, a bad key, and the SIG_ALL flag (&ldquo;SIG_ALL unsupported&rdquo;).</li>
+<li>tools/cashu_negative_test.py: 28 of 28. One interactive run was cut short by a USB drop and was rerun.</li>
+<li>tools/cashu_tags_test.py: 9 of 9 refusals, 6 of 6 with the device key in pubkeys, and 6 of 6 for a 2-of-3 lock, including a spend by two software keys without the device.</li>
+<li>tools/cashu_2of2_test.py: 6 of 6 on the new firmware.</li>
+<li>2-of-3 with cashu.me through the bridge, 26 November: the device showed &ldquo;Needs 2 of 3 keys&rdquo; and cashu.me received 7 sat (fee 1). The first attempt failed with &ldquo;not enough pubkeys (3) or signatures (1)&rdquo; because an old tunnel held the port and the bridge was not in the path.</li>
+<li>A spend with the device plus the third key, without cashu.me, also worked.</li>
+</ul>
+<h2>A cashu.me hook without the bridge</h2>
+<p>A fork of cashu.me (branch feat/external-signer, three commits, not proposed upstream) asks the device to sign when it receives a locked token. It is opt-in and local.</p>
+<ul>
+<li>tools/cashu_signer.py is a small service at 127.0.0.1:8765 with GET /pubkey and POST /sign. It checks the page&rsquo;s origin and handles one device request at a time.</li>
+<li>The wallet turns the hook on through a setting in the browser&rsquo;s local storage. Before receiving, it asks the service for each proof that names the device&rsquo;s key, adds the signature to the proof&rsquo;s witness, and then receives. cashu-ts kept that signature when it added the wallet&rsquo;s own.</li>
+<li>One fix was needed: the wallet&rsquo;s check that a lock matches its key ran at paste time, before the service&rsquo;s key was known.</li>
+<li>Results in a development wallet with its own fresh seed, not the live wallet: a 2-of-3 lock on 27 November (&ldquo;Needs 2 of 3 keys&rdquo;, received 7 sat, fee 1), and a lock to the device key alone with two proofs (4 and 2 sat), which took two device requests of 171 characters each (&ldquo;Needs 1 of 1 keys&rdquo;).</li>
+<li>The hook covers receiving only and needs the local service running. The device still shows only the secret.</li>
+</ul>
+<h2>Another real-mint spend</h2>
+<p>On 27 November a 5 sat token locked to the device key was redeemed on a real mint with tools/cashu_sign.py. The device showed &ldquo;Needs 1 of 1 keys&rdquo; and a new token came back. Importing that token into cashu.me was not confirmed.</p>
 <h2>Not tested</h2>
 <ul>
 <li>Spending beyond one proof on a real mint. Only a single 8 sat proof on Minibits was spent; other mints, larger tokens and several proofs on a real mint were not tested.</li>
 <li>The <code>SIG_ALL</code> flag, wallets other than cashu.me, and Nostr zaps with ecash.</li>
 <li>Whether a lock really lapses after its locktime when no refund key is set.</li>
-<li>Multisig beyond 2-of-2 on a local test mint. The second key was a software key in one test and a throwaway cashu.me key in the other; the device key had to be the data key, and the firmware does not read n_sigs, so only the on-screen secret shows that two signatures are needed. 2-of-3, the refund path, SIG_ALL multisig and a real mint were not tested.</li>
+<li>Any multi-key lock on a real mint, the refund path, the device key in pubkeys through the cashu.me hook, cancelling on the device through the wallet, and more than one device. SIG_ALL was researched but not built; the firmware refuses it.</li>
 <li>The bridge is a stand-in for a wallet hook. cashu.me never asked the device for anything; a small program on the same PC did. With SIG_INPUTS the signatures do not cover the swap&rsquo;s outputs, and the device shows only the secret, so a malicious bridge or PC could send the money elsewhere after the button press. The bridge signs any input locked to the device key plus another key with n_sigs of 2 or more, and it was tested on a local test mint with one wallet and one proof.</li>
-<li>Any wallet asking the device to sign. In every test a separate script requested the signatures, not the wallet.</li>
+<li>Sending from a wallet through the device, and any wallet other than the cashu.me fork asking the device. The fork&rsquo;s hook covers receive only.</li>
 </ul>
 
 <h2>Limits</h2>
@@ -120,7 +143,7 @@ footer{margin-top:3.5rem;padding-top:1.25rem;border-top:1px solid var(--rule);co
 <li>Each proof needs its own approval, so a token with four proofs took four rounds of button presses.</li>
 <li>Newer mints use 33-byte keyset IDs (starting with 01), while a cashuB token carries only the first 8 bytes. The host tool has to look up the full ID in the mint’s keyset list before any request, or the mint refuses it.</li>
 <li>Redeeming swaps the locked proof for new unlocked proofs, so the result is a plain bearer token until a wallet imports it. The host tool does the swap, not a wallet, and it does not verify the mint’s DLEQ proofs.</li>
-<li>I found no Cashu wallet that can ask an external device to sign. The closest project I found is NutSigner, an air-gapped signer built on a SeedSigner fork, which I did not test; by its description it is a separate sign-only wallet, not a hook that lets an existing wallet ask a device. Nostr&rsquo;s signer protocols do not carry arbitrary signing requests either, so a wallet-side hook is still missing.</li>
+<li>No stock Cashu wallet that I found can ask an external device to sign. A fork of cashu.me with an opt-in hook can, for receiving only (see the hook section above). The closest project I found is NutSigner, an air-gapped signer built on a SeedSigner fork, which I did not test; by its description it is a separate sign-only wallet, not a hook that lets an existing wallet ask a device. Nostr&rsquo;s signer protocols do not carry arbitrary signing requests either, so a wallet-side hook is still missing.</li>
 <li>The mint must support NUT-11. A mint that does not may treat locked ecash as spendable by anyone.</li>
 <li>The Nutshell command line adds a one-day locktime to locks by default. The tests turned that off with <code>LOCKTIME_DELTA_SECONDS=0</code>.</li>
 </ul>

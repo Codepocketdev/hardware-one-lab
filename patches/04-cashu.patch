@@ -1,8 +1,8 @@
 diff --git a/legacy/firmware/fsm_msg_common.h b/legacy/firmware/fsm_msg_common.h
-index 2719eb9..53ce378 100644
+index 2719eb9..19d683f 100644
 --- a/legacy/firmware/fsm_msg_common.h
 +++ b/legacy/firmware/fsm_msg_common.h
-@@ -684,6 +684,210 @@ static int nostr_ev_command(const char *args, char *out) {
+@@ -684,6 +684,350 @@ static int nostr_ev_command(const char *args, char *out) {
    return -2;
  }
  
@@ -34,61 +34,194 @@ index 2719eb9..53ce378 100644
 +  return 0;
 +}
 +
++static uint32_t cashu_need = 1;
++static uint32_t cashu_keys = 1;
++#define CASHU_KEYS_MAX 10
++#define CASHU_FAIL(m) \
++  do {                \
++    cashu_err = (m);  \
++    return false;     \
++  } while (0)
++
++static bool cashu_ieq(const char *a, const char *b, size_t n) {
++  for (size_t i = 0; i < n; i++) {
++    char x = a[i], y = b[i];
++    if (x >= 'A' && x <= 'F') x = (char)(x + 32);
++    if (y >= 'A' && y <= 'F') y = (char)(y + 32);
++    if (x != y) return false;
++  }
++  return true;
++}
++
++static const char *cashu_key_err(const char *s, size_t len, const char *bad) {
++  if (len != 66) return bad;
++  for (size_t i = 0; i < len; i++) {
++    char c = s[i];
++    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
++          (c >= 'A' && c <= 'F'))) {
++      return bad;
++    }
++  }
++  if (s[0] != '0' || (s[1] != '2' && s[1] != '3')) return "Bad lock key prefix";
++  return NULL;
++}
++
++static void cashu_skip(const char **pp, const char *end) {
++  while (*pp < end && **pp == ' ') (*pp)++;
++}
++
++static bool cashu_str(const char **pp, const char *end, const char **s,
++                      size_t *len) {
++  const char *p = *pp;
++  if (p >= end || *p != '"') return false;
++  p++;
++  const char *q = p;
++  while (q < end && *q != '"') q++;
++  if (q >= end) return false;
++  *s = p;
++  *len = (size_t)(q - p);
++  *pp = q + 1;
++  return true;
++}
++
++static bool cashu_uint(const char *s, size_t len, uint32_t *out) {
++  if (len == 0 || len > 3) return false;
++  uint32_t v = 0;
++  for (size_t i = 0; i < len; i++) {
++    if (s[i] < '0' || s[i] > '9') return false;
++    v = v * 10 + (uint32_t)(s[i] - '0');
++  }
++  if (v == 0) return false;
++  *out = v;
++  return true;
++}
++
 +static bool cashu_check(const char *pubhex) {
 +  size_t n = cashu_len;
-+  if (n < 60) {
-+    cashu_err = "Secret too short";
-+    return false;
-+  }
++  if (n < 60) CASHU_FAIL("Secret too short");
 +  for (size_t i = 0; i < n; i++) {
 +    unsigned char ch = (unsigned char)cashu_sec[i];
 +    if (ch < 0x20 || ch > 0x7e || ch == 0x5c) {
-+      cashu_err = "Unsupported character";
-+      return false;
++      CASHU_FAIL("Unsupported character");
 +    }
 +  }
 +  if (strncmp(cashu_sec, "[\"P2PK\"", 7) != 0 || cashu_sec[n - 1] != ']') {
-+    cashu_err = "Not a P2PK secret";
-+    return false;
++    CASHU_FAIL("Not a P2PK secret");
 +  }
-+  size_t found = 0;
-+  const char *at = NULL;
++  size_t found = 0, tfound = 0;
++  const char *at = NULL, *tg = NULL;
 +  for (size_t i = 0; i + 6 <= n; i++) {
 +    if (memcmp(cashu_sec + i, "\"data\"", 6) == 0) {
 +      if (!found) at = cashu_sec + i;
 +      found++;
 +    }
++    if (memcmp(cashu_sec + i, "\"tags\"", 6) == 0) {
++      if (!tfound) tg = cashu_sec + i;
++      tfound++;
++    }
 +  }
-+  if (found != 1) {
-+    cashu_err = "Need one data field";
-+    return false;
-+  }
++  if (found != 1) CASHU_FAIL("Need one data field");
++  if (tfound > 1) CASHU_FAIL("Need one tags field");
 +  const char *end = cashu_sec + n;
 +  const char *p = at + 6;
-+  while (p < end && *p == ' ') p++;
-+  if (p >= end || *p != ':') {
-+    cashu_err = "Bad data field";
-+    return false;
-+  }
++  const char *ks = NULL;
++  size_t kl = 0;
++  const char *ckeys[CASHU_KEYS_MAX];
++  const char *rkeys[CASHU_KEYS_MAX];
++  size_t nc = 0, nr = 0;
++  cashu_skip(&p, end);
++  if (p >= end || *p != ':') CASHU_FAIL("Bad data field");
 +  p++;
-+  while (p < end && *p == ' ') p++;
-+  if (p >= end || *p != '"') {
-+    cashu_err = "Bad data field";
-+    return false;
++  cashu_skip(&p, end);
++  if (!cashu_str(&p, end, &ks, &kl)) CASHU_FAIL("Bad data field");
++  const char *ke = cashu_key_err(ks, kl, "Bad data field");
++  if (ke) CASHU_FAIL(ke);
++  bool ours = cashu_ieq(ks + 2, pubhex, 64);
++  ckeys[nc++] = ks;
++  uint32_t need = 1, nsr = 0, seen = 0;
++  if (tfound == 1) {
++    p = tg + 6;
++    cashu_skip(&p, end);
++    if (p >= end || *p != ':') CASHU_FAIL("Bad tags field");
++    p++;
++    cashu_skip(&p, end);
++    if (p >= end || *p != '[') CASHU_FAIL("Bad tags field");
++    p++;
++    for (;;) {
++      cashu_skip(&p, end);
++      if (p >= end) CASHU_FAIL("Bad tags field");
++      if (*p == ']') break;
++      if (*p == ',') {
++        p++;
++        continue;
++      }
++      if (*p != '[') CASHU_FAIL("Bad tags field");
++      p++;
++      cashu_skip(&p, end);
++      const char *nm = NULL;
++      size_t nl = 0;
++      if (!cashu_str(&p, end, &nm, &nl)) CASHU_FAIL("Bad tag");
++      uint32_t kind = 0;
++      if (nl == 7 && memcmp(nm, "sigflag", 7) == 0) kind = 1;
++      if (nl == 7 && memcmp(nm, "pubkeys", 7) == 0) kind = 2;
++      if (nl == 6 && memcmp(nm, "n_sigs", 6) == 0) kind = 3;
++      if (nl == 8 && memcmp(nm, "locktime", 8) == 0) kind = 4;
++      if (nl == 6 && memcmp(nm, "refund", 6) == 0) kind = 5;
++      if (nl == 13 && memcmp(nm, "n_sigs_refund", 13) == 0) kind = 6;
++      if (kind && (seen & (1u << kind))) CASHU_FAIL("Repeated tag");
++      seen |= (1u << kind);
++      size_t nv = 0;
++      for (;;) {
++        cashu_skip(&p, end);
++        if (p >= end) CASHU_FAIL("Bad tag");
++        if (*p == ']') {
++          p++;
++          break;
++        }
++        if (*p != ',') CASHU_FAIL("Bad tag");
++        p++;
++        cashu_skip(&p, end);
++        const char *vs = NULL;
++        size_t vl = 0;
++        if (!cashu_str(&p, end, &vs, &vl)) CASHU_FAIL("Bad tag");
++        nv++;
++        if (kind == 1) {
++          if (nv > 1) CASHU_FAIL("Bad sigflag");
++          if (vl == 7 && memcmp(vs, "SIG_ALL", 7) == 0) {
++            CASHU_FAIL("SIG_ALL unsupported");
++          }
++          if (vl != 10 || memcmp(vs, "SIG_INPUTS", 10) != 0) {
++            CASHU_FAIL("Unknown sigflag");
++          }
++        }
++        if (kind == 3 || kind == 6) {
++          uint32_t v = 0;
++          if (nv > 1 || !cashu_uint(vs, vl, &v)) CASHU_FAIL("Bad n_sigs");
++          if (kind == 3) need = v;
++          if (kind == 6) nsr = v;
++        }
++        if (kind == 2 || kind == 5) {
++          const char **arr = (kind == 2) ? ckeys : rkeys;
++          size_t *cnt = (kind == 2) ? &nc : &nr;
++          const char *e2 = cashu_key_err(
++              vs, vl, (kind == 2) ? "Bad pubkeys tag" : "Bad refund tag");
++          if (e2) CASHU_FAIL(e2);
++          if (*cnt >= CASHU_KEYS_MAX) CASHU_FAIL("Too many keys");
++          for (size_t j = 0; j < *cnt; j++) {
++            if (cashu_ieq(arr[j] + 2, vs + 2, 64)) CASHU_FAIL("Duplicate key");
++          }
++          arr[(*cnt)++] = vs;
++          if (kind == 2 && cashu_ieq(vs + 2, pubhex, 64)) ours = true;
++        }
++      }
++      if (kind && nv == 0) CASHU_FAIL("Tag has no value");
++    }
 +  }
-+  p++;
-+  if ((size_t)(end - p) < 67) {
-+    cashu_err = "Bad data field";
-+    return false;
-+  }
-+  if (p[0] != '0' || (p[1] != '2' && p[1] != '3')) {
-+    cashu_err = "Bad lock key prefix";
-+    return false;
-+  }
-+  if (memcmp(p + 2, pubhex, 64) != 0 || p[66] != '"') {
-+    cashu_err = "Locked to another key";
-+    return false;
-+  }
++  if (!ours) CASHU_FAIL("Locked to another key");
++  if (need > nc) CASHU_FAIL("n_sigs too high");
++  if (nsr > nr) CASHU_FAIL("n_sigs_refund too high");
++  cashu_need = need;
++  cashu_keys = (uint32_t)nc;
 +  return true;
 +}
 +
@@ -98,8 +231,15 @@ index 2719eb9..53ce378 100644
 +  size_t al = 8 + nostr_ev_utoa((uint32_t)cashu_len, a + 8);
 +  memcpy(a + al, " chars", 7);
 +  size_t pages = (cashu_len + 79) / 80;
++  char nk[24];
++  memcpy(nk, "Needs ", 6);
++  size_t nl2 = 6 + nostr_ev_utoa(cashu_need, nk + 6);
++  memcpy(nk + nl2, " of ", 4);
++  nl2 += 4;
++  nl2 += nostr_ev_utoa(cashu_keys, nk + nl2);
++  memcpy(nk + nl2, " keys", 6);
 +  layoutDialogSwipe(NULL, _("Cancel"), _("Next"), NULL, _("Cashu P2PK lock"),
-+                    _("Lock key is ours"), a, _("values on next pages"), NULL,
++                    _("Lock key is ours"), a, _("values on next pages"), nk,
 +                    NULL);
 +  if (!protectButton(ButtonRequestType_ButtonRequest_ProtectCall, false)) {
 +    return false;
@@ -213,7 +353,7 @@ index 2719eb9..53ce378 100644
  void fsm_msgPing(const Ping *msg) {
    RESP_INIT(Success);
  
-@@ -760,6 +964,52 @@ void fsm_msgPing(const Ping *msg) {
+@@ -760,6 +1104,52 @@ void fsm_msgPing(const Ping *msg) {
      return;
    }
  
