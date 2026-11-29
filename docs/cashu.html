@@ -132,8 +132,6 @@ footer{margin-top:3.5rem;padding-top:1.25rem;border-top:1px solid var(--rule);co
 <figure style="margin:1.2em 0"><img src="images/cashu-2of3-03-error.jpg" alt="cashu.me receive error for the 2-of-3 lock" loading="lazy" style="max-width:100%;height:auto;border-radius:6px"><figcaption>When the device&rsquo;s signature is not added, Receive fails with the mint&rsquo;s message: not enough pubkeys (3) or signatures (1) present for n_sigs (2).</figcaption></figure>
 <figure style="margin:1.2em 0"><img src="images/cashu-2of3-04-signer.jpg" alt="Signer service terminal output" loading="lazy" style="max-width:100%;height:auto;border-radius:6px"><figcaption>The local signer service during the hook test: it prints the device key and the allowed origin, then a request for a 335-character secret and &ldquo;Review on the device...&rdquo;.</figcaption></figure>
 <figure style="margin:1.2em 0"><img src="images/cashu-2of3-05-received.jpg" alt="cashu.me after receiving the 2-of-3 token" loading="lazy" style="max-width:100%;height:auto;border-radius:6px"><figcaption>After the device review, cashu.me shows &ldquo;Received 7 (fee: 1)&rdquo;. The 7 sat are under the local test mint and are fake funds.</figcaption></figure>
-<h2>Another real-mint spend</h2>
-<p>On 27 November a 5 sat token locked to the device key was redeemed on a real mint with tools/cashu_sign.py. The device showed &ldquo;Needs 1 of 1 keys&rdquo; and a new token came back. Importing that token into cashu.me was not confirmed.</p>
 <h2>Not tested</h2>
 <ul>
 <li>Spending beyond one proof on a real mint. Only a single 8 sat proof on Minibits was spent; other mints, larger tokens and several proofs on a real mint were not tested.</li>
