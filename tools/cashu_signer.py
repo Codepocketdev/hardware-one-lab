@@ -11,6 +11,7 @@ import sys, os, json, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cashu_sign as cs
+import cashu_signer_v1 as v1
 
 LOCK = threading.Lock()
 ALLOWED = {"http://localhost:9000", "http://127.0.0.1:9000",
@@ -62,9 +63,26 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"pubkey": "02" + self.dev})
         self.reply(404, {"error": "not found"})
 
+    def v1_sign(self):
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            if n > 65536:
+                return self.reply(413, {"error": "request too large"})
+            req = json.loads(self.rfile.read(n))
+        except Exception as e:
+            st, obj = v1.error(None, "malformed", "bad request: %s" % e, 400)
+            return self.reply(st, obj)
+        print("signer: v1 request. Review each input on the device...")
+        with LOCK:
+            st, obj = v1.run(req, self.dev, cs.sign)
+        print("signer: v1 done, status %d" % st)
+        self.reply(st, obj)
+
     def do_POST(self):
         if not self.origin_ok():
             return self.reply(403, {"error": "origin not allowed"})
+        if self.path.split("?")[0] == "/v1/sign":
+            return self.v1_sign()
         if self.path.split("?")[0] != "/sign":
             return self.reply(404, {"error": "not found"})
         try:
