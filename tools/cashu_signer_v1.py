@@ -84,7 +84,7 @@ def run(req, dev, sign_fn):
         except (Exception, SystemExit) as e:
             code = classify(e)
             if code == "malformed": status = 400
-            elif code == "unsupported" and str(e).startswith("device:"): status = 503
+            elif code == "unsupported" and ("no trezor device" in str(e).lower() or "no device" in str(e).lower()): status = 503
             else: status = 403
             return error(rid, code, e, status)
         sigs.append({"input": i, "sig": sig})

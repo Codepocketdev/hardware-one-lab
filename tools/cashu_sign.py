@@ -59,7 +59,9 @@ def verify(pub, msg, sig):
 def ping(text):
     out = subprocess.run(["trezorctl", "ping", text], capture_output=True, text=True)
     if out.returncode != 0:
-        sys.exit("device: " + (out.stderr.strip() or out.stdout.strip() or "failed"))
+        lines = [l.strip() for l in (out.stderr + "\n" + out.stdout).splitlines()]
+        lines = [l for l in lines if l and "Please confirm action" not in l]
+        sys.exit("device: " + (" | ".join(lines) or "failed (exit %d)" % out.returncode))
     return out.stdout.strip().splitlines()[-1].strip()
 
 def get_pub():
