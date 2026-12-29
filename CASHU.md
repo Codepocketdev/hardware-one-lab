@@ -86,6 +86,6 @@ Limits:
 
 A request has `v` 1, an `id`, `op` (`swap` or `melt`) and `inputs` with a `secret` each. Every input is checked before the first button press. The device then reviews and signs one input at a time. The response carries the same `id`, the x-only `pubkey` and one `{input, sig}` per input, or an `error` with a code of `cancelled`, `unsupported`, `not_signer`, `malformed` or `too_large`.
 
-Tested on the device (24 to 28 December 2026): a valid request, a lock to another key (refused with no button press), a cancel, two inputs, a cancel on the second input (no signatures returned), and the device key only in the pubkeys tag. `tools/cashu_signer_v1_test.py` runs 17 host checks with a stubbed device. `tools/cashu_signer_v1_try.py` and `cashu_signer_v1_try2.py` drive the device by hand.
+Tested on the device (December 2026): a valid request, a lock to another key (refused with no button press), a cancel, two inputs, a cancel on the second input (no signatures returned), and the device key only in the pubkeys tag. `tools/cashu_signer_v1_test.py` runs 17 host checks with a stubbed device. `tools/cashu_signer_v1_try.py` and `cashu_signer_v1_try2.py` drive the device by hand.
 
 Limits: `SIG_INPUTS` only, and `SIG_ALL` locks are refused. The device cannot show that outputs are not covered, so requirement 11 of the draft is not met. The service signs only its own key's signatures, so a multi-key lock needs the other signers. No wallet sends this format yet, and the cashu.me hook still uses the secret-only endpoint.
